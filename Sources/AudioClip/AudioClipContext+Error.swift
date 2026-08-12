@@ -25,7 +25,7 @@ public extension AudioClipContext {
     }
 
     func checkDiskSpace(requiredSpaceInBytes: Int64) throws {
-        let availableSpaceInBytes = Self.availableCapacityForOpportunisticUsage
+        let availableSpaceInBytes = Self.availableCapacityForImportantUsage
         guard availableSpaceInBytes >= requiredSpaceInBytes else {
             throw Error.diskSpaceExhausted(
                 requiredSpaceInBytes: requiredSpaceInBytes,
@@ -40,10 +40,29 @@ public extension AudioClipContext {
         return formatter
     }()
 
-    private static var availableCapacityForOpportunisticUsage: Int64 {
+    /// Space available for an edit the user asked for.
+    ///
+    /// Deliberately the *important* usage budget, not the opportunistic one.
+    /// Opportunistic capacity is what the system is willing to lend to
+    /// discretionary content — background prefetch, reclaimable caches — and
+    /// it reaches zero long before the volume is full, because iOS holds
+    /// purgeable space back from it. Measuring an edit against that budget
+    /// refuses to trim a one-minute recording on a device with gigabytes free.
+    ///
+    /// Falls back to plain available capacity when the important-usage value
+    /// cannot be read: a resource query that fails says nothing about the
+    /// volume, and answering zero would block every edit on the strength of it.
+    private static var availableCapacityForImportantUsage: Int64 {
         guard let values = try? libraryDirectory.resourceValues(
-            forKeys: [.volumeAvailableCapacityForOpportunisticUsageKey]
-        ) else { return 0 }
-        return values.volumeAvailableCapacityForOpportunisticUsage ?? 0
+            forKeys: [
+                .volumeAvailableCapacityForImportantUsageKey,
+                .volumeAvailableCapacityKey,
+            ]
+        ) else { return .max }
+
+        if let important = values.volumeAvailableCapacityForImportantUsage {
+            return important
+        }
+        return values.volumeAvailableCapacity.map(Int64.init) ?? .max
     }
 }
